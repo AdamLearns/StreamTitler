@@ -1,4 +1,5 @@
 import { google } from "googleapis";
+import { setTimeout as delay } from "timers/promises";
 import { loadSettings, saveSettings } from "./settings";
 
 const PORT = 3847;
@@ -139,6 +140,44 @@ export async function createBroadcast(
   }
 
   return { videoId, channelId };
+}
+
+export async function waitForLiveChat(videoId: string): Promise<boolean> {
+  const yt = google.youtube({ version: "v3", auth: getAuthedClient() });
+  const deadline = Date.now() + 120_000;
+  let liveChatId: string | null | undefined;
+
+  while (Date.now() < deadline) {
+    const options = { timeout: Math.min(10_000, deadline - Date.now()), retry: false };
+    try {
+      if (!liveChatId) {
+        const broadcast = await yt.liveBroadcasts.list({
+          id: [videoId],
+          part: ["snippet"],
+          fields: "items/snippet/liveChatId",
+        }, options);
+        liveChatId = broadcast.data.items?.[0]?.snippet?.liveChatId;
+      }
+
+      if (liveChatId) {
+        // A new chat can have an ID before it accepts reads. An empty chat is ready.
+        await yt.liveChatMessages.list({
+          liveChatId,
+          part: ["id"],
+          fields: "kind",
+        }, options);
+        return true;
+      }
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response?.status;
+      if (status !== 404 && status !== 429 && !(status && status >= 500)) {
+        throw err;
+      }
+    }
+
+    await delay(Math.min(5_000, deadline - Date.now()));
+  }
+  return false;
 }
 
 export async function addToPlaylist(

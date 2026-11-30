@@ -309,9 +309,13 @@
 
       toast("YouTube stream created! (" + result.videoId + ")", "success");
 
-      // Open chat pop-out
       if (result.videoId) {
-        await post("/api/youtube/open-chat", { videoId: result.videoId });
+        $btnYoutube.textContent = "Waiting for YouTube chat…";
+        try {
+          await post("/api/youtube/open-chat", { videoId: result.videoId });
+        } catch (err) {
+          toast("Stream created. " + err.message, "error");
+        }
       }
     } catch (err) {
       toast(err.message, "error");

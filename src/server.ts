@@ -219,10 +219,20 @@ app.get("/api/youtube/playlists", async (_req, res) => {
   }
 });
 
-app.post("/api/youtube/open-chat", (req, res) => {
+app.post("/api/youtube/open-chat", async (req, res) => {
   const { videoId } = req.body;
   if (!videoId || !/^[a-zA-Z0-9_-]+$/.test(videoId)) {
     res.status(400).json({ error: "Invalid video ID" });
+    return;
+  }
+
+  try {
+    if (!(await youtube.waitForLiveChat(videoId))) {
+      res.status(504).json({ error: "Chat is still unavailable. You can open it later from YouTube Studio." });
+      return;
+    }
+  } catch (err) {
+    res.status(502).json({ error: `Could not check YouTube chat. ${String(err)}` });
     return;
   }
 
