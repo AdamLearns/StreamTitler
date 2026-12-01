@@ -1,3 +1,4 @@
+import { get } from "node:https";
 import { google } from "googleapis";
 import { setTimeout as delay } from "timers/promises";
 import { loadSettings, saveSettings } from "./settings";
@@ -142,10 +143,42 @@ export async function createBroadcast(
   return { videoId, channelId };
 }
 
+export function liveChatUrl(videoId: string): string {
+  return `https://www.youtube.com/live_chat?is_popout=1&v=${encodeURIComponent(videoId)}`;
+}
+
+async function chatPageIsReady(videoId: string, timeout: number): Promise<boolean> {
+  // YouTube can return HTTP 200 with an error page. Check for the chat itself.
+  return new Promise((resolve, reject) => {
+    const request = get(liveChatUrl(videoId), {
+      signal: AbortSignal.timeout(timeout),
+      maxHeaderSize: 128 * 1024,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+      },
+    }, (response) => {
+      response.on("error", reject);
+      if (response.statusCode !== 200) {
+        response.resume();
+        resolve(false);
+        return;
+      }
+
+      let html = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { html += chunk; });
+      response.on("end", () => resolve(/"liveChatRenderer"\s*:/.test(html)));
+    });
+    request.on("error", reject);
+  });
+}
+
 export async function waitForLiveChat(videoId: string): Promise<boolean> {
   const yt = google.youtube({ version: "v3", auth: getAuthedClient() });
   const deadline = Date.now() + 120_000;
   let liveChatId: string | null | undefined;
+
+  let privacy: string | null | undefined;
 
   while (Date.now() < deadline) {
     const options = { timeout: Math.min(10_000, deadline - Date.now()), retry: false };
@@ -153,13 +186,18 @@ export async function waitForLiveChat(videoId: string): Promise<boolean> {
       if (!liveChatId) {
         const broadcast = await yt.liveBroadcasts.list({
           id: [videoId],
-          part: ["snippet"],
-          fields: "items/snippet/liveChatId",
+          part: ["snippet", "status"],
+          fields: "items(snippet/liveChatId,status/privacyStatus)",
         }, options);
-        liveChatId = broadcast.data.items?.[0]?.snippet?.liveChatId;
+        const item = broadcast.data.items?.[0];
+        privacy = item?.status?.privacyStatus;
+        liveChatId = item?.snippet?.liveChatId;
       }
 
-      if (liveChatId) {
+      if (liveChatId && privacy !== "private") {
+        if (await chatPageIsReady(videoId, options.timeout)) return true;
+      } else if (liveChatId) {
+        // A private chat needs the owner's session. Probe it with channel OAuth.
         // A new chat can have an ID before it accepts reads. An empty chat is ready.
         await yt.liveChatMessages.list({
           liveChatId,

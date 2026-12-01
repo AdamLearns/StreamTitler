@@ -236,7 +236,7 @@ app.post("/api/youtube/open-chat", async (req, res) => {
     return;
   }
 
-  const url = `https://studio.youtube.com/live_chat?is_popout=1&v=${videoId}`;
+  const url = youtube.liveChatUrl(videoId);
 
   // Try Chrome app-mode first (no browser chrome), fall back to default browser
   execFile(
