@@ -237,6 +237,7 @@ app.post("/api/youtube/open-chat", async (req, res) => {
   }
 
   const url = youtube.liveChatUrl(videoId);
+  console.info(`[YouTube chat] ${new Date().toISOString()} pid=${process.pid} opening ${url}`);
 
   // Try Chrome app-mode first (no browser chrome), fall back to default browser
   execFile(
@@ -244,12 +245,21 @@ app.post("/api/youtube/open-chat", async (req, res) => {
     ["-na", "Google Chrome", "--args", `--app=${url}`],
     (err) => {
       if (err) {
-        execFile("open", [url]);
+        console.warn("[YouTube chat] Chrome launch failed, trying default browser:", err.message);
+        execFile("open", [url], (fallbackError) => {
+          if (fallbackError) {
+            console.error("[YouTube chat] Browser launch failed:", fallbackError.message);
+            res.status(500).json({ error: "Could not open the chat window." });
+            return;
+          }
+          res.json({ ok: true });
+        });
+        return;
       }
+      res.json({ ok: true });
     },
   );
 
-  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -258,6 +268,6 @@ app.post("/api/youtube/open-chat", async (req, res) => {
 
 app.listen(PORT, () => {
   const url = `http://localhost:${PORT}`;
-  console.log(`StreamTitler running at ${url}`);
+  console.log(`StreamTitler running at ${url} (pid=${process.pid}, started ${new Date().toISOString()})`);
   execFile("open", [url]);
 });
